@@ -470,7 +470,8 @@ impl SessionStore for MongoStore {
                     )
                     .max_time(OPERATION_TIMEOUT)
                     .await
-                    .map_err(mongo_error)?;
+                    .map_err(mongo_error)?
+                    .ok_or_else(|| Error::invalid_input("unknown pre-authorized code"))?;
                 let failures = record_of(&bumped)?.tx_code_failures;
                 if tx_code_max_attempts > 0 && failures >= tx_code_max_attempts {
                     self.sessions
@@ -489,7 +490,6 @@ impl SessionStore for MongoStore {
                                 },
                             },
                         )
-                        .max_time(OPERATION_TIMEOUT)
                         .await
                         .map_err(mongo_error)?;
                     return Err(Error::invalid_input("tx_code attempts exhausted"));
