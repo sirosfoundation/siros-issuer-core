@@ -544,10 +544,29 @@ pub struct SessionCfg {
     /// the sweeper (expiry then happens lazily at access).
     #[serde(default = "default_sweep_interval_seconds")]
     pub sweep_interval_seconds: u64,
+    /// D2 (deployability): the sealed-subject vault's persisted key —
+    /// a 32-byte file. Absent: a per-process random key (the single-
+    /// replica posture; a restart loses pending sealed sessions, and
+    /// a second replica cannot unseal what the first sealed). Set it
+    /// for any multi-replica deployment; the operator owns the file's
+    /// secrecy (0600, or a secret manager in production).
+    #[serde(default)]
+    pub vault_key_path: Option<std::path::PathBuf>,
+    /// D11 (deployability): the public-nonce ring size — how many live
+    /// nonces the issuer remembers for proof verification. The
+    /// hardcoded 8 let nine concurrent minters evict the first wallet's
+    /// nonce mid-proof; size it for the real mint concurrency (the
+    /// staleness check bounds it by `c_nonce_ttl_seconds`).
+    #[serde(default = "default_public_nonce_slots")]
+    pub public_nonce_slots: usize,
 }
 
 fn default_sweep_interval_seconds() -> u64 {
     60
+}
+
+fn default_public_nonce_slots() -> usize {
+    8
 }
 
 impl Default for SessionCfg {
@@ -557,6 +576,8 @@ impl Default for SessionCfg {
             max_ttl_seconds: 3600,
             retention_after_final_seconds: 86_400,
             sweep_interval_seconds: default_sweep_interval_seconds(),
+            vault_key_path: None,
+            public_nonce_slots: default_public_nonce_slots(),
         }
     }
 }

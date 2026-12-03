@@ -15,6 +15,7 @@ use std::path::PathBuf;
 /// refusal, not an unbounded loop.
 const MAX_PAGES: usize = 64;
 
+#[derive(Clone)]
 pub enum CatalogSource {
     /// Live registry: mirrors tried in order, first answer wins.
     Http {

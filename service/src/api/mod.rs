@@ -15,7 +15,7 @@ use siros_issuer_core::session::{SessionEvent, SessionId};
 use siros_issuer_core::signer::Signer;
 use siros_issuer_core::{Error, Result};
 use siros_verifier_core::ts11::Catalog;
-use std::sync::atomic::AtomicI64;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, RwLock};
 use tokio::sync::broadcast;
 use url::Url;
@@ -26,6 +26,34 @@ pub struct RefreshStatus {
     pub last_ok_unix: AtomicI64,
     /// Last refresh error; cleared on success.
     pub last_error: RwLock<Option<String>>,
+}
+
+/// D8 (deployability): the background tasks' heartbeats and intervals —
+/// the loops beat on every tick; a dead loop is now VISIBLE (before, a
+/// dead refresh froze the catalog with `/healthz` still "ok" — nothing
+/// alerted, because nothing knew). The intervals judge staleness: a
+/// beat older than twice the interval means the loop died mid-flight.
+#[derive(Debug, Default)]
+pub struct TaskBeats {
+    /// Unix seconds of the last refresh-loop tick (set at startup too).
+    pub refresh: AtomicI64,
+    /// Unix seconds of the last sweeper tick (set at startup too).
+    pub sweep: AtomicI64,
+    /// The configured intervals (0 = the loop is off; never stale).
+    pub refresh_interval_seconds: i64,
+    pub sweep_interval_seconds: i64,
+}
+
+impl TaskBeats {
+    pub fn stale(&self, now: i64) -> bool {
+        let refresh_beat = self.refresh.load(Ordering::Relaxed);
+        let sweep_beat = self.sweep.load(Ordering::Relaxed);
+        let refresh_stale = self.refresh_interval_seconds > 0
+            && now.saturating_sub(refresh_beat) > 2 * self.refresh_interval_seconds;
+        let sweep_stale = self.sweep_interval_seconds > 0
+            && now.saturating_sub(sweep_beat) > 2 * self.sweep_interval_seconds;
+        refresh_stale || sweep_stale
+    }
 }
 
 /// A session-state event for the SSE stream (and later, observers).
@@ -195,6 +223,11 @@ pub struct AppState {
     pub concurrency: std::sync::Arc<crate::concurrency::ConcurrencyGauge>,
     /// D6: the explicit request body limit.
     pub max_body_bytes: usize,
+    /// D8: the background tasks' heartbeats (refresh + sweeper) — the
+    /// loops beat on every tick; a dead loop is visible to health.
+    pub task_beats: std::sync::Arc<TaskBeats>,
+    /// D13: the request metrics instruments.
+    pub metrics: std::sync::Arc<crate::metrics::RequestMetrics>,
     /// RFC 6749 §6 refresh tokens (gap 1, design §12.1's third grant):
     /// None ⇒ the grant is off — `unsupported_grant_type` at /token,
     /// nothing minted, nothing advertised in the AS metadata.
@@ -338,6 +371,9 @@ pub fn router(state: AppState) -> axum::Router {
             axum::routing::get(wallet::sd_jwt_vc_issuer_metadata),
         )
         .route("/healthz", axum::routing::get(wallet::health))
+        // D15 (deployability): the readiness probe — the dependencies,
+        // not just the catalog.
+        .route("/readyz", axum::routing::get(wallet::readyz))
         // Wallet-facing issuance endpoints (P1: pre-authorized grant).
         .route(
             "/credential-offer/{uuid}",
@@ -404,6 +440,10 @@ pub fn router(state: AppState) -> axum::Router {
         .layer(axum::middleware::from_fn_with_state(
             gauge,
             crate::concurrency::concurrency_middleware,
+        ))
+        .layer(axum::middleware::from_fn_with_state(
+            state.metrics.clone(),
+            crate::metrics::metrics_middleware,
         ))
         .layer(body_limit)
         .with_state(state)

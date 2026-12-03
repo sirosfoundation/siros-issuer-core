@@ -536,6 +536,10 @@ async fn spawn_service_with_config(
             0,
         )),
         max_body_bytes: config.service.max_body_bytes,
+        // D8/D13: the harness beats (intervals 0 — the harness runs no
+        // background loops) and the no-op-meter metrics.
+        task_beats: std::sync::Arc::new(siros_issuer_service::api::TaskBeats::default()),
+        metrics: std::sync::Arc::new(siros_issuer_service::metrics::RequestMetrics::new()),
         rulebooks: config.zk.rulebooks.clone(),
         circuit_manifest,
         rate_limit: config.rate_limit.clone(),
@@ -6084,6 +6088,61 @@ async fn the_body_limit_is_explicit() {
         reqwest::StatusCode::PAYLOAD_TOO_LARGE,
         "the explicit 2 MiB limit answers before any handler runs"
     );
+}
+
+/// D15 (deployability): the readiness probe — the dependencies, not
+/// just the catalog. The reference store answers ok; the beats are
+/// fresh (the harness runs no loops, and interval 0 is never stale);
+/// the catalog reports its credentials.
+#[tokio::test]
+async fn the_readiness_probe_reports_the_dependencies() {
+    let (signer, private) = test_signer();
+    let public = siros_issuer_core::signer::Signer::public_jwk(&signer).unwrap();
+    let service = spawn_service_full(
+        Arc::new(PermitPdp),
+        x_allocator(),
+        Arc::new(signer),
+        public,
+        signer_cert_chain(&private),
+        false,
+        None,
+        siros_issuer_service::config::PreAuthorizedClientAuth::Required,
+        None,
+        None,
+        suite_client_registry(),
+    )
+    .await;
+    let service = TestService {
+        base: service.base,
+        signer: siros_issuer_core::signer::JwkSigner::new(private).unwrap(),
+    };
+
+    let response = reqwest::Client::new()
+        .get(format!("{}/readyz", service.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(body["status"], "ready");
+    assert_eq!(body["checks"]["session_store"], "ok");
+    assert_eq!(body["checks"]["catalog"]["stale"], false);
+    assert!(
+        body["checks"]["catalog"]["credentials"].as_u64().unwrap() > 0,
+        "the catalog reports its credentials: {body}"
+    );
+
+    // And the health surface reports the task-beat freshness too (D8).
+    let health: Value = reqwest::Client::new()
+        .get(format!("{}/healthz", service.base))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(health["status"], "ok");
+    assert_eq!(health["tasks_stale"], false);
 }
 
 /// SD-JWT VC type metadata `sd: "never"`: the claim rides the signed
