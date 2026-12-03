@@ -83,7 +83,7 @@ function percentile(sorted, p) {
 async function oneLoop(wallet, integrator) {
   const subject = {
     given_name: 'Anna',
-    family_name: `Andersson-${Math.floor(Math.random() * 1e9)}`,
+    family_name: `Andersson-${crypto.randomUUID().slice(0, 8)}`,
   };
   // 1. Session create (the integrator identity).
   let t = performance.now();
@@ -98,7 +98,12 @@ async function oneLoop(wallet, integrator) {
     return;
   }
   const created = await response.json();
-  const offerPath = created.offer_uri.slice(BASE.length);
+  // SSRF hygiene (and correctness for the probe topology): the driver
+  // only follows offers on the target it was pointed at.
+  if (typeof created.offer_uri !== 'string' || !created.offer_uri.startsWith(BASE)) {
+    recordError('session:foreign-offer-uri');
+    return;
+  }
 
   // 2. The offer.
   t = performance.now();
@@ -191,6 +196,10 @@ async function prepareMode(outPath, count) {
       body: JSON.stringify({ credential: CREDENTIAL, subject: { given_name: 'Deferred', family_name: 'Poll' } }),
     });
     const created = await response.json();
+    // Same SSRF hygiene: only follow offers on the deferred target.
+    if (typeof created.offer_uri !== 'string' || !created.offer_uri.startsWith(args['deferred-base'])) {
+      throw new Error(`deferred target returned a foreign offer_uri: ${created.offer_uri}`);
+    }
     const offer = await (await fetch(created.offer_uri)).json();
     const code = offer.grants['urn:ietf:params:oauth:grant-type:pre-authorized_code']['pre-authorized_code'];
     const token = await (
@@ -237,7 +246,7 @@ async function main() {
   const started = Date.now();
   let done = 0;
   let inFlight = 0;
-  const queue = [...Array(ITERATIONS).keys()];
+  const queue = Array.from({ length: ITERATIONS }, (_, i) => i);
   await Promise.all(
     workers.map(async (worker, workerId) => {
       while (queue.length) {
@@ -258,7 +267,7 @@ async function main() {
   );
   const wall = Date.now() - started;
   console.log(`\n=== ${done} full loops, concurrency ${CONCURRENCY}, ${wall} ms`);
-  for (const [step, values] of [...stats.entries()].sort()) {
+  for (const [step, values] of [...stats.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
     const sorted = values.sort((a, b) => a - b);
     console.log(
       `${step.padEnd(14)} n=${String(sorted.length).padStart(5)} p50=${percentile(sorted, 50).toFixed(0)}ms p99=${percentile(sorted, 99).toFixed(0)}ms max=${sorted[sorted.length - 1].toFixed(0)}ms`,
@@ -266,7 +275,7 @@ async function main() {
   }
   if (errors.size) {
     console.log('--- error classes:');
-    for (const [kind, count] of [...errors.entries()].sort()) {
+    for (const [kind, count] of [...errors.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
       console.log(`  ${kind.padEnd(40)} ${count}`);
     }
   } else {

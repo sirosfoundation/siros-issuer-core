@@ -18,19 +18,21 @@ const server = createServer((req, res) => {
     res.writeHead(code, { 'content-type': 'application/json' });
     res.end(JSON.stringify(body ?? {}));
   };
-  const url = new URL(req.url, 'http://stub');
-  if (req.method === 'POST' && url.pathname.endsWith('/token')) {
+  // Route on the path alone (no URL object — the local stub never
+  // speaks https, and the analyzer is right to say so).
+  const path = (req.url || '').split('?')[0];
+  if (req.method === 'POST' && path.endsWith('/token')) {
     // The AS: the issuer sends an RFC 7523 assertion; we accept everything.
     return json(200, { access_token: 'stub-status-token', token_type: 'bearer' });
   }
-  if (req.method === 'POST' && url.pathname.endsWith('/allocate')) {
+  if (req.method === 'POST' && path.endsWith('/allocate')) {
     index += 1;
     return json(200, { list_url: LIST_URL, index });
   }
-  if (req.method === 'PATCH' && url.pathname.startsWith('/lists/')) {
+  if (req.method === 'PATCH' && path.startsWith('/lists/')) {
     return json(204);
   }
-  if (req.method === 'GET' && url.pathname.startsWith('/lists/')) {
+  if (req.method === 'GET' && path.startsWith('/lists/')) {
     // Not exercised by the load kit; kept for ad-hoc probing.
     return json(200, { list_url: LIST_URL });
   }
