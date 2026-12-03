@@ -505,12 +505,29 @@ fn default_refresh_seconds() -> u64 {
 #[serde(default, deny_unknown_fields)]
 pub struct ServiceCfg {
     pub bind: String,
+    /// D7 (deployability): the in-flight ceiling — over it, the
+    /// service answers 503 `temporarily_unavailable` instead of
+    /// queueing work it cannot finish. 0 = unlimited (the default:
+    /// no operator choice, no behavior change).
+    #[serde(default)]
+    pub max_concurrency: usize,
+    /// D6 (deployability): the request body limit in bytes, applied
+    /// explicitly (axum's own default is 2 MiB; this makes it a
+    /// documented, configurable operator choice).
+    #[serde(default = "default_max_body_bytes")]
+    pub max_body_bytes: usize,
+}
+
+fn default_max_body_bytes() -> usize {
+    2 * 1024 * 1024
 }
 
 impl Default for ServiceCfg {
     fn default() -> Self {
         Self {
             bind: "127.0.0.1:8080".to_owned(),
+            max_concurrency: 0,
+            max_body_bytes: default_max_body_bytes(),
         }
     }
 }

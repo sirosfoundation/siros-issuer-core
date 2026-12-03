@@ -191,6 +191,10 @@ pub struct AppState {
     /// a config lie of the exact kind the #4 principle forbids.
     pub session_default_ttl_seconds: i64,
     pub session_max_ttl_seconds: i64,
+    /// D7: the in-flight gauge (the saturation ceiling is inside it).
+    pub concurrency: std::sync::Arc<crate::concurrency::ConcurrencyGauge>,
+    /// D6: the explicit request body limit.
+    pub max_body_bytes: usize,
     /// RFC 6749 §6 refresh tokens (gap 1, design §12.1's third grant):
     /// None ⇒ the grant is off — `unsupported_grant_type` at /token,
     /// nothing minted, nothing advertised in the AS metadata.
@@ -276,7 +280,15 @@ impl AppState {
     }
 
     pub fn catalog_snapshot(&self) -> Arc<Catalog> {
-        self.catalog.read().expect("catalog lock poisoned").clone()
+        // D9 (deployability): recover from lock poisoning instead of
+        // cascading — a panic under the write lock poisons it and every
+        // subsequent request `expect`ed (panicked) until restart. The
+        // guarded payload is an Arc swap: whichever side of the swap a
+        // panicking writer left, the catalog is a valid snapshot.
+        self.catalog
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     /// Apply a state-machine event and broadcast it. Every transition in
@@ -302,6 +314,9 @@ pub fn router(state: AppState) -> axum::Router {
     let limits = crate::rate_limit::RateLimits {
         inner: std::sync::Arc::new(state.rate_counters.clone()),
     };
+    // D7: the saturation gauge; D6: the explicit body limit.
+    let gauge = state.concurrency.clone();
+    let body_limit = axum::extract::DefaultBodyLimit::max(state.max_body_bytes);
     axum::Router::new()
         // Both spellings, for wallet compatibility (vc registers the
         // trailing-slash variant for the wwWallet; design §7.1).
@@ -386,6 +401,11 @@ pub fn router(state: AppState) -> axum::Router {
             limits.clone(),
             crate::rate_limit::rate_limit_middleware,
         ))
+        .layer(axum::middleware::from_fn_with_state(
+            gauge,
+            crate::concurrency::concurrency_middleware,
+        ))
+        .layer(body_limit)
         .with_state(state)
 }
 

@@ -339,6 +339,10 @@ async fn run(config_path: &str) -> siros_issuer_core::Result<()> {
         credential_validity_seconds: config.issuance.credential_validity_seconds,
         session_default_ttl_seconds: config.session.default_ttl_seconds as i64,
         session_max_ttl_seconds: config.session.max_ttl_seconds as i64,
+        concurrency: std::sync::Arc::new(siros_issuer_service::concurrency::ConcurrencyGauge::new(
+            config.service.max_concurrency,
+        )),
+        max_body_bytes: config.service.max_body_bytes,
         access_token_ttl_seconds: config.issuance.access_token_ttl_seconds,
         c_nonce_ttl_seconds: config.issuance.c_nonce_ttl_seconds,
         rulebooks: config.zk.rulebooks.clone(),
@@ -444,7 +448,11 @@ async fn refresh_loop(
         tokio::time::sleep(interval).await;
         match fetch::load_catalog(&source).await {
             Ok(next) => {
-                *catalog.write().expect("catalog lock poisoned") = Arc::new(next);
+                // D9: recover from poisoning — the swap payload is a
+                // valid snapshot whichever side a panicking writer left.
+                *catalog
+                    .write()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(next);
                 mark_refresh_ok(&refresh);
             }
             Err(error) => {
