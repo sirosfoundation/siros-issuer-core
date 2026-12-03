@@ -15,6 +15,13 @@ url = "https://issuer.example.org"
 
 [service]
 bind = "127.0.0.1:8080"
+# D7 (deployability): the in-flight ceiling — over it, the issuer
+# answers 503 temporarily_unavailable instead of queueing work it
+# cannot finish. 0 = unlimited (the default).
+# max_concurrency = 512
+# D6 (deployability): the request body limit in bytes (the explicit
+# form of the 2 MiB default).
+# max_body_bytes = 2097152
 
 # ── Signing key (P1: required for issuance) ─────────────────────────────
 # JWK JSON. Absent: an ephemeral dev key is generated per process
