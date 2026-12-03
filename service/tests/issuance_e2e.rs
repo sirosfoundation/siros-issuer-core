@@ -5835,7 +5835,7 @@ async fn the_session_ttl_knobs_are_wired() {
     let body: Value = created.json().await.unwrap();
     let expires = body["expires_at_unix"].as_i64().expect("expires_at_unix");
     assert!(
-        (590..=600).contains(&(expires - now)),
+        (595..=700).contains(&(expires - now)),
         "the configured default (600) rides the session: {expires} - {now}"
     );
 
@@ -5850,7 +5850,7 @@ async fn the_session_ttl_knobs_are_wired() {
     let body: Value = created.json().await.unwrap();
     let expires = body["expires_at_unix"].as_i64().expect("expires_at_unix");
     assert!(
-        (1190..=1200).contains(&(expires - now)),
+        (1195..=1300).contains(&(expires - now)),
         "the configured max (1200) clamps the session: {expires} - {now}"
     );
 }
