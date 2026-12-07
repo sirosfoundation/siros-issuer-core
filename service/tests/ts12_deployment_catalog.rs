@@ -29,7 +29,7 @@ fn the_sca_deployment_catalog_loads_and_serves_the_ts12_surface() {
     let config = siros_issuer_service::config::Config::from_toml_str(&format!(
         r#"
 [issuer]
-url = "https://sirosid-realeyes-siros-issuer.fly.dev"
+url = "https://sirosid-gdc-siros-issuer.fly.dev"
 
 [catalog]
 static_dir = "{dir}"
@@ -46,7 +46,7 @@ refresh_seconds = 0
 
     // Both SCA configurations resolve and advertise on the metadata.
     let metadata = siros_issuer_core::oid4vci::metadata_from_catalog(
-        &url::Url::parse("https://sirosid-realeyes-siros-issuer.fly.dev").unwrap(),
+        &url::Url::parse("https://sirosid-gdc-siros-issuer.fly.dev").unwrap(),
         &catalog,
         Vec::new(),
         &siros_issuer_core::oid4vci::EndpointPaths::default(),
@@ -57,11 +57,11 @@ refresh_seconds = 0
     .unwrap();
     let configurations = &metadata.credential_configurations_supported;
     let iban: Value = serde_json::to_value(
-        &configurations["https://sirosid-realeyes-siros-issuer.fly.dev/credentials/sca/iban/1.0"],
+        &configurations["https://sirosid-gdc-siros-issuer.fly.dev/credentials/sca/iban/1.0"],
     )
     .unwrap();
     let card: Value = serde_json::to_value(
-        &configurations["https://sirosid-realeyes-siros-issuer.fly.dev/credentials/sca/card/1.0"],
+        &configurations["https://sirosid-gdc-siros-issuer.fly.dev/credentials/sca/card/1.0"],
     )
     .unwrap();
     // #64's surface: the category and the transaction data types ride
@@ -91,7 +91,7 @@ refresh_seconds = 0
         "the card DPC declares the payment type (CS-12 §7.2 item 5)"
     );
     let user: Value = serde_json::to_value(
-        &configurations["https://sirosid-realeyes-siros-issuer.fly.dev/credentials/sca/user/1.0"],
+        &configurations["https://sirosid-gdc-siros-issuer.fly.dev/credentials/sca/user/1.0"],
     )
     .unwrap();
     assert_eq!(
@@ -110,13 +110,13 @@ refresh_seconds = 0
     // route): the document the wallet dereferences is the registry
     // document verbatim.
     for vct in [
-        "https://sirosid-realeyes-siros-issuer.fly.dev/credentials/sca/iban/1.0",
-        "https://sirosid-realeyes-siros-issuer.fly.dev/credentials/sca/card/1.0",
+        "https://sirosid-gdc-siros-issuer.fly.dev/credentials/sca/iban/1.0",
+        "https://sirosid-gdc-siros-issuer.fly.dev/credentials/sca/card/1.0",
         // The SCA-User flavor: the wallet-core session's vector
         // (siros-transaction-data/tests/vectors/cs12/
         // sca-user-type-metadata.json, CS-12 v1.2 §7.2 verbatim) —
         // the login_risk_transaction type alone.
-        "https://sirosid-realeyes-siros-issuer.fly.dev/credentials/sca/user/1.0",
+        "https://sirosid-gdc-siros-issuer.fly.dev/credentials/sca/user/1.0",
     ] {
         let resolved = siros_issuer_core::catalog::resolve(&catalog, vct).unwrap();
         assert_eq!(

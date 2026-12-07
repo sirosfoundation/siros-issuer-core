@@ -3,7 +3,7 @@
     "format": "dc+sd-jwt",
     "uri": "http://127.0.0.1:9/schemas/sca/iban/vctm.json",
     "body": {
-      "vct": "https://sirosid-realeyes-siros-issuer.fly.dev/credentials/sca/iban/1.0",
+      "vct": "https://sirosid-gdc-siros-issuer.fly.dev/credentials/sca/iban/1.0",
       "name": "Example Bank SCA-IBAN Attestation",
       "extends": "https://webuildconsortium.eu/sca/sca-iban/1.0",
       "category": "urn:eu:europa:ec:eudi:sua:sca",
@@ -317,7 +317,7 @@
     "format": "dc+sd-jwt",
     "uri": "http://127.0.0.1:9/schemas/sca/card/vctm.json",
     "body": {
-      "vct": "https://sirosid-realeyes-siros-issuer.fly.dev/credentials/sca/card/1.0",
+      "vct": "https://sirosid-gdc-siros-issuer.fly.dev/credentials/sca/card/1.0",
       "name": "Example Bank SCA-Card Attestation",
       "extends": "https://webuildconsortium.eu/sca/sca-card-dpc/1.0",
       "category": "urn:eu:europa:ec:eudi:sua:sca",
@@ -421,7 +421,7 @@
     "format": "dc+sd-jwt",
     "uri": "http://127.0.0.1:9/schemas/sca/user/vctm.json",
     "body": {
-      "vct": "https://sirosid-realeyes-siros-issuer.fly.dev/credentials/sca/user/1.0",
+      "vct": "https://sirosid-gdc-siros-issuer.fly.dev/credentials/sca/user/1.0",
       "name": "Example Bank SCA-User Attestation",
       "extends": "https://webuildconsortium.eu/sca/sca-user/1.0",
       "category": "urn:eu:europa:ec:eudi:sua:sca",
