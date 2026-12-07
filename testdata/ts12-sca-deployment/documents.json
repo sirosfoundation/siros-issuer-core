@@ -15,7 +15,9 @@
       ],
       "claims": [
         {
-          "path": ["iban"],
+          "path": [
+            "iban"
+          ],
           "mandatory": true,
           "display": [
             {
@@ -25,7 +27,9 @@
           ]
         },
         {
-          "path": ["bic"],
+          "path": [
+            "bic"
+          ],
           "mandatory": true,
           "display": [
             {
@@ -35,7 +39,9 @@
           ]
         },
         {
-          "path": ["currency"],
+          "path": [
+            "currency"
+          ],
           "mandatory": true,
           "display": [
             {
@@ -50,7 +56,10 @@
           "schema_uri": "urn:eudi:sca:payment:1",
           "claims": [
             {
-              "path": ["payload", "amount"],
+              "path": [
+                "payload",
+                "amount"
+              ],
               "visualisation": 1,
               "display": [
                 {
@@ -61,7 +70,11 @@
               ]
             },
             {
-              "path": ["payload", "payee", "name"],
+              "path": [
+                "payload",
+                "payee",
+                "name"
+              ],
               "visualisation": 1,
               "display": [
                 {
@@ -91,7 +104,10 @@
           "schema_uri": "urn:eudi:sca:login_risk_transaction:1",
           "claims": [
             {
-              "path": ["payload", "service"],
+              "path": [
+                "payload",
+                "service"
+              ],
               "visualisation": 2,
               "display": [
                 {
@@ -102,7 +118,10 @@
               ]
             },
             {
-              "path": ["payload", "action"],
+              "path": [
+                "payload",
+                "action"
+              ],
               "visualisation": 1,
               "display": [
                 {
@@ -132,7 +151,11 @@
           "schema_uri": "urn:eudi:sca:account_access:1",
           "claims": [
             {
-              "path": ["payload", "aisp", "legal_name"],
+              "path": [
+                "payload",
+                "aisp",
+                "legal_name"
+              ],
               "visualisation": 1,
               "display": [
                 {
@@ -143,7 +166,11 @@
               ]
             },
             {
-              "path": ["payload", "aisp", "domain_name"],
+              "path": [
+                "payload",
+                "aisp",
+                "domain_name"
+              ],
               "visualisation": 2,
               "display": [
                 {
@@ -154,7 +181,10 @@
               ]
             },
             {
-              "path": ["payload", "transaction_id"],
+              "path": [
+                "payload",
+                "transaction_id"
+              ],
               "visualisation": 3,
               "display": [
                 {
@@ -196,7 +226,10 @@
           "schema_uri": "urn:eudi:sca:emandate:1",
           "claims": [
             {
-              "path": ["payload", "creditor_id"],
+              "path": [
+                "payload",
+                "creditor_id"
+              ],
               "visualisation": 1,
               "display": [
                 {
@@ -207,7 +240,11 @@
               ]
             },
             {
-              "path": ["payload", "payment_payload", "amount"],
+              "path": [
+                "payload",
+                "payment_payload",
+                "amount"
+              ],
               "visualisation": 1,
               "display": [
                 {
@@ -218,7 +255,10 @@
               ]
             },
             {
-              "path": ["payload", "purpose"],
+              "path": [
+                "payload",
+                "purpose"
+              ],
               "visualisation": 2,
               "display": [
                 {
@@ -229,7 +269,10 @@
               ]
             },
             {
-              "path": ["payload", "reference_number"],
+              "path": [
+                "payload",
+                "reference_number"
+              ],
               "visualisation": 3,
               "display": [
                 {
@@ -286,7 +329,9 @@
       ],
       "claims": [
         {
-          "path": ["pan_last_four"],
+          "path": [
+            "pan_last_four"
+          ],
           "mandatory": true,
           "display": [
             {
@@ -296,7 +341,9 @@
           ]
         },
         {
-          "path": ["scheme"],
+          "path": [
+            "scheme"
+          ],
           "mandatory": true,
           "display": [
             {
@@ -306,7 +353,9 @@
           ]
         },
         {
-          "path": ["currency"],
+          "path": [
+            "currency"
+          ],
           "mandatory": true,
           "display": [
             {
@@ -321,7 +370,10 @@
           "schema_uri": "urn:eudi:sca:payment:1",
           "claims": [
             {
-              "path": ["payload", "amount"],
+              "path": [
+                "payload",
+                "amount"
+              ],
               "visualisation": 1,
               "display": [
                 {
@@ -332,7 +384,11 @@
               ]
             },
             {
-              "path": ["payload", "payee", "name"],
+              "path": [
+                "payload",
+                "payee",
+                "name"
+              ],
               "visualisation": 1,
               "display": [
                 {
@@ -354,6 +410,65 @@
               {
                 "lang": "en",
                 "value": "Cancel Payment"
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "format": "dc+sd-jwt",
+    "uri": "http://127.0.0.1:9/schemas/sca/user/vctm.json",
+    "body": {
+      "vct": "https://sirosid-realeyes-siros-issuer.fly.dev/credentials/sca/user/1.0",
+      "name": "Example Bank SCA-User Attestation",
+      "extends": "https://webuildconsortium.eu/sca/sca-user/1.0",
+      "category": "urn:eu:europa:ec:eudi:sua:sca",
+      "transaction_data_types": {
+        "urn:eudi:sca:login_risk_transaction:1": {
+          "schema_uri": "urn:eudi:sca:login_risk_transaction:1",
+          "claims": [
+            {
+              "path": [
+                "payload",
+                "service"
+              ],
+              "visualisation": 2,
+              "display": [
+                {
+                  "lang": "en-GB",
+                  "label": "Service",
+                  "description": "Service requesting confirmation"
+                }
+              ]
+            },
+            {
+              "path": [
+                "payload",
+                "action"
+              ],
+              "visualisation": 1,
+              "display": [
+                {
+                  "lang": "en-GB",
+                  "label": "Action",
+                  "description": "Action to be confirmed"
+                }
+              ]
+            }
+          ],
+          "ui_labels": {
+            "affirmative_action_label": [
+              {
+                "lang": "en",
+                "value": "Confirm"
+              }
+            ],
+            "denial_action_label": [
+              {
+                "lang": "en",
+                "value": "Cancel"
               }
             ]
           }

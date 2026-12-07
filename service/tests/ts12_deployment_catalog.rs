@@ -90,19 +90,33 @@ refresh_seconds = 0
         1,
         "the card DPC declares the payment type (CS-12 §7.2 item 5)"
     );
+    let user: Value = serde_json::to_value(
+        &configurations["https://sirosid-realeyes-siros-issuer.fly.dev/credentials/sca/user/1.0"],
+    )
+    .unwrap();
+    assert_eq!(
+        user["category"], "urn:eu:europa:ec:eudi:sua:sca",
+        "the user attestation carries the category too"
+    );
+    let user_types = user["transaction_data_types"].as_object().expect("the map");
+    assert_eq!(
+        user_types.len(),
+        1,
+        "the user attestation declares the login_risk_transaction type alone (the vector)"
+    );
+    assert!(user_types.contains_key("urn:eudi:sca:login_risk_transaction:1"));
 
     // The type metadata serves at the vct path (#64's SD-JWT VC §6.3.1
     // route): the document the wallet dereferences is the registry
     // document verbatim.
-    for (vct, body_key) in [
-        (
-            "https://sirosid-realeyes-siros-issuer.fly.dev/credentials/sca/iban/1.0",
-            0,
-        ),
-        (
-            "https://sirosid-realeyes-siros-issuer.fly.dev/credentials/sca/card/1.0",
-            1,
-        ),
+    for vct in [
+        "https://sirosid-realeyes-siros-issuer.fly.dev/credentials/sca/iban/1.0",
+        "https://sirosid-realeyes-siros-issuer.fly.dev/credentials/sca/card/1.0",
+        // The SCA-User flavor: the wallet-core session's vector
+        // (siros-transaction-data/tests/vectors/cs12/
+        // sca-user-type-metadata.json, CS-12 v1.2 §7.2 verbatim) —
+        // the login_risk_transaction type alone.
+        "https://sirosid-realeyes-siros-issuer.fly.dev/credentials/sca/user/1.0",
     ] {
         let resolved = siros_issuer_core::catalog::resolve(&catalog, vct).unwrap();
         assert_eq!(
@@ -113,6 +127,5 @@ refresh_seconds = 0
             resolved.raw["category"], "urn:eu:europa:ec:eudi:sua:sca",
             "the category rides the vct-served document"
         );
-        let _ = body_key;
     }
 }
