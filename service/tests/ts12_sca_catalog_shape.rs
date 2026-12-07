@@ -1,6 +1,6 @@
 //! The D1 deployment artifact (the TS12 device test's Phase 1 gate):
 //! the SCA attestation types as a deployment-ready catalog directory —
-//! `testdata/ts12-sca-deployment/`, the static-dir shape the realeyes
+//! `testdata/ts12-sca-catalog/`, the static-dir shape the realeyes
 //! deployment consumes. Sources of truth: the CS-12 §7.2 vectors
 //! (copied verbatim — the same shapes `tests/ts12_sca_attestation.rs`
 //! asserts member-for-member) and the TS12 catalog rules this repo
@@ -19,7 +19,7 @@ use serde_json::Value;
 #[test]
 fn the_sca_deployment_catalog_loads_and_serves_the_ts12_surface() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../testdata/ts12-sca-deployment")
+        .join("../testdata/ts12-sca-catalog")
         .display()
         .to_string();
 
