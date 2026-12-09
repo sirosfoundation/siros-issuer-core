@@ -138,7 +138,7 @@ impl DpopValidator {
                 format!("DPoP typ {:?} is not dpop+jwt", header.typ),
             ));
         }
-        if !self.accepted_algs.iter().any(|a| *a == header.alg) {
+        if !self.accepted_algs.contains(&header.alg) {
             return Err(Error::new(
                 code::INVALID_INPUT,
                 format!(

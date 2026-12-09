@@ -304,6 +304,11 @@ impl Default for EndpointPaths {
 /// them from its rulebook config at startup; an empty map means no
 /// configuration advertises `auxiliary_data_supported` (the conformance
 /// profile).
+/// Eight genuinely independent inputs (the issuer's base URL, the
+/// catalog, the AS list, the paths, the auxiliary-data plans, the
+/// encryption posture, the disclosure policies, the algorithm
+/// advertisement) — the wallet.rs issuance fns carry the same allow.
+#[allow(clippy::too_many_arguments)]
 pub fn metadata_from_catalog(
     issuer_base: &Url,
     catalog: &Catalog,

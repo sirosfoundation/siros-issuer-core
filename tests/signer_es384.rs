@@ -61,21 +61,18 @@ fn a_p384_key_signs_es384_in_both_signature_shapes() {
     let tbs = b"Sig_structure bytes the HSM also signs";
     let raw = signer.sign_raw(tbs).expect("the raw arm signs");
     assert_eq!(raw.len(), 96, "raw r||s, 2x48 bytes for P-384");
-    let public = p384::ecdsa::VerifyingKey::from_sec1_bytes(
-        &{
-            let jwk = signer.public_jwk().unwrap();
-            use base64::Engine as _;
-            let x = base64::engine::general_purpose::URL_SAFE_NO_PAD
-                .decode(jwk.x.as_deref().unwrap())
-                .unwrap();
-            let y = base64::engine::general_purpose::URL_SAFE_NO_PAD
-                .decode(jwk.y.as_deref().unwrap())
-                .unwrap();
-            [vec![0x04], x, y].concat()
-        }
-        .as_slice(),
-    )
-    .unwrap();
+    let uncompressed = {
+        let jwk = signer.public_jwk().unwrap();
+        use base64::Engine as _;
+        let x = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(jwk.x.as_deref().unwrap())
+            .unwrap();
+        let y = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(jwk.y.as_deref().unwrap())
+            .unwrap();
+        [vec![0x04], x, y].concat()
+    };
+    let public = p384::ecdsa::VerifyingKey::from_sec1_bytes(&uncompressed).unwrap();
     let signature = p384::ecdsa::Signature::from_slice(&raw).expect("the raw form parses");
     use p384::ecdsa::signature::Verifier as _;
     public

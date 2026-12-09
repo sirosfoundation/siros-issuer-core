@@ -666,9 +666,8 @@ fn issued_mdoc_es384_verifies_in_verifier_core() {
             "crv": "P-384",
             "x": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&bytes[1..49]),
             "y": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&bytes[49..]),
-            "d": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(
-                issuer_key.to_bytes().as_slice()
-            ),
+            "d": base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .encode(&issuer_key.to_bytes()[..]),
             "kid": "issuer-signing-384",
         }))
         .unwrap(),
@@ -687,9 +686,8 @@ fn issued_mdoc_es384_verifies_in_verifier_core() {
         "crv": "P-384",
         "x": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&bytes[1..49]),
         "y": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&bytes[49..]),
-        "d": base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(
-            device_p384.to_bytes().as_slice()
-        ),
+        "d": base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(&device_p384.to_bytes()[..]),
         "kid": "device-384",
     }))
     .unwrap();
