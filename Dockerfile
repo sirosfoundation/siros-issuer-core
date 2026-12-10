@@ -16,8 +16,8 @@ FROM debian:trixie-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/* \
-    && addgroup --gid 10001 siros \
-    && adduser --uid 10001 --ingroup siros --system --no-create-home siros
+    && groupadd --gid 10001 siros \
+    && useradd --uid 10001 --gid siros --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin siros
 COPY --from=build /src/target/release/siros-issuer-service /usr/local/bin/
 # Non-root (the triage review): verifier-core's image convention — the
 # service needs no privilege; deployments must mount config/secrets
