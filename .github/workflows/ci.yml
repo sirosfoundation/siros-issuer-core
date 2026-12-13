@@ -116,7 +116,7 @@ jobs:
           [service]
           bind = "127.0.0.1:8080"
           [catalog]
-          mirrors = ["https://registry.siros.org/schemas"]
+          mirrors = ["https://registry.siros.org/api/v1/schemas.json"]
           [storage.mongodb]
           uri = "mongodb://localhost:27017"
           database = "issuer_smoke"

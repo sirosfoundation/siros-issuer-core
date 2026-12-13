@@ -37,12 +37,14 @@ RUN bin=target/x86_64-unknown-linux-musl/release/siros-issuer-service; \
       readelf -d "$bin"; echo "siros-issuer-service is not statically linked" >&2; exit 1; \
     fi
 
-# The scratch runtime's filesystem pieces: the sticky /tmp (1777 —
-# scratch has no RUN, so the mode is set here and rides the COPY) and
-# the hand-written passwd/group (scratch has no useradd; uid/gid 10001
-# numerically, matching the USER directive — the precedents' shape).
+# The scratch runtime's filesystem pieces: /tmp owned by the runtime
+# uid (10001 at 0755 — the single-process scratch container needs no
+# world-write; Sonar S2612's ask) and the hand-written passwd/group
+# (scratch has no useradd; uid/gid 10001 numerically, matching the USER
+# directive — the precedents' shape).
 RUN mkdir -p /rootfs/etc /rootfs/tmp \
-    && chmod 1777 /rootfs/tmp \
+    && chmod 0755 /rootfs/tmp \
+    && chown 10001:10001 /rootfs/tmp \
     && echo "siros:x:10001:10001:siros:/nonexistent:/usr/sbin/nologin" > /rootfs/etc/passwd \
     && echo "siros:x:10001:" > /rootfs/etc/group
 
