@@ -5,7 +5,29 @@
 //! fallback. Sources of truth: the kryptering trait contract (the
 //! algorithm enum the backend reads, the raw r||s signature shape).
 
-use siros_issuer_service::signers::AlgTaggedSigner;
+use siros_issuer_service::signers::{kryptering_algorithm, AlgTaggedSigner};
+
+/// The shared mapping is the one truth: the JOSE name and kryptering's
+/// enum agree in both arms (the #78 vocabulary's two algorithms).
+#[test]
+fn the_shared_mapping_covers_both_algorithms() {
+    assert_eq!(
+        kryptering_algorithm("ES256"),
+        kryptering::SignatureAlgorithm::Ecdsa(
+            kryptering::EcCurve::P256,
+            kryptering::HashAlgorithm::Sha256,
+        ),
+        "the shared mapping names P-256/SHA-256"
+    );
+    assert_eq!(
+        kryptering_algorithm("ES384"),
+        kryptering::SignatureAlgorithm::Ecdsa(
+            kryptering::EcCurve::P384,
+            kryptering::HashAlgorithm::Sha384,
+        ),
+        "the shared mapping names P-384/SHA-384"
+    );
+}
 
 /// The tagged signer reports the key's algorithm in BOTH forms (the
 /// issuer's JOSE name and kryptering's enum), and signs with the same
@@ -20,10 +42,7 @@ fn the_tagged_signer_reports_both_algorithm_forms() {
     use kryptering::Signer as _;
     assert_eq!(
         tagged.algorithm(),
-        kryptering::SignatureAlgorithm::Ecdsa(
-            kryptering::EcCurve::P256,
-            kryptering::HashAlgorithm::Sha256,
-        ),
+        kryptering_algorithm("ES256"),
         "the native form names P-256/SHA-256"
     );
     assert_eq!(tagged.alg(), "ES256", "the issuer's JOSE name agrees");
@@ -45,10 +64,7 @@ fn the_es384_arm_reports_es384_in_both_forms() {
     use kryptering::Signer as _;
     assert_eq!(
         tagged.algorithm(),
-        kryptering::SignatureAlgorithm::Ecdsa(
-            kryptering::EcCurve::P384,
-            kryptering::HashAlgorithm::Sha384,
-        ),
+        kryptering_algorithm("ES384"),
         "the native form names P-384/SHA-384"
     );
     assert_eq!(tagged.alg(), "ES384");

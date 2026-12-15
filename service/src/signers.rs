@@ -42,20 +42,26 @@ impl AlgTaggedSigner {
     }
 }
 
+/// The JOSE name → kryptering's algorithm enum (the one mapping, shared
+/// by the tagged signer and the JAR adapter): ES256 → P-256/SHA-256,
+/// ES384 → P-384/SHA-384 (the #78 vocabulary; no other arm exists in
+/// this build).
+pub fn kryptering_algorithm(jose_alg: &str) -> kryptering::SignatureAlgorithm {
+    match jose_alg {
+        "ES384" => kryptering::SignatureAlgorithm::Ecdsa(
+            kryptering::EcCurve::P384,
+            kryptering::HashAlgorithm::Sha384,
+        ),
+        _ => kryptering::SignatureAlgorithm::Ecdsa(
+            kryptering::EcCurve::P256,
+            kryptering::HashAlgorithm::Sha256,
+        ),
+    }
+}
+
 impl kryptering::Signer for AlgTaggedSigner {
     fn algorithm(&self) -> kryptering::SignatureAlgorithm {
-        // The key's JOSE name → kryptering's enum (ES256/ES384 — the
-        // #78 vocabulary; no other arm exists in this build).
-        match self.inner.alg() {
-            "ES384" => kryptering::SignatureAlgorithm::Ecdsa(
-                kryptering::EcCurve::P384,
-                kryptering::HashAlgorithm::Sha384,
-            ),
-            _ => kryptering::SignatureAlgorithm::Ecdsa(
-                kryptering::EcCurve::P256,
-                kryptering::HashAlgorithm::Sha256,
-            ),
-        }
+        kryptering_algorithm(self.inner.alg())
     }
 
     fn sign(&self, data: &[u8]) -> kryptering::error::Result<Vec<u8>> {

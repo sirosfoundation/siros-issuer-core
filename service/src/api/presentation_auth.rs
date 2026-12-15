@@ -77,16 +77,7 @@ impl KrypteringSignerAdapter {
 
 impl kryptering::Signer for KrypteringSignerAdapter {
     fn algorithm(&self) -> kryptering::SignatureAlgorithm {
-        match self.inner.alg() {
-            "ES384" => kryptering::SignatureAlgorithm::Ecdsa(
-                kryptering::EcCurve::P384,
-                kryptering::HashAlgorithm::Sha384,
-            ),
-            _ => kryptering::SignatureAlgorithm::Ecdsa(
-                kryptering::EcCurve::P256,
-                kryptering::HashAlgorithm::Sha256,
-            ),
-        }
+        crate::signers::kryptering_algorithm(self.inner.alg())
     }
 
     fn sign(&self, data: &[u8]) -> kryptering::error::Result<Vec<u8>> {
