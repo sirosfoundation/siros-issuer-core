@@ -222,9 +222,7 @@ pub async fn authorization_challenge(
             // The verifier's #165 response-encryption knob: the issuer's
             // own configured curve rides the request (P-256 default,
             // P-384 the readiness arm).
-            response_encryption_curve: state
-                .response_encryption_curve
-                .clone(),
+            response_encryption_curve: state.response_encryption_curve.clone(),
         },
         &signer,
         // The request object signs with the credential key's own
