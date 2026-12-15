@@ -18,11 +18,16 @@ use siros_issuer_core::signer::Signer;
 /// The provider is shared across this binary's tests (one token, one
 /// session — the SoftHSM conf dir is process-global), along with the
 /// public key the oracles verify against.
-fn shared_provider(
-) -> Option<(siros_issuer_service::pkcs11::Pkcs11SignerProvider, p384::ecdsa::VerifyingKey)> {
+fn shared_provider() -> Option<(
+    siros_issuer_service::pkcs11::Pkcs11SignerProvider,
+    p384::ecdsa::VerifyingKey,
+)> {
     use std::sync::OnceLock;
     static SHARED: OnceLock<
-        Option<(siros_issuer_service::pkcs11::Pkcs11SignerProvider, p384::ecdsa::VerifyingKey)>,
+        Option<(
+            siros_issuer_service::pkcs11::Pkcs11SignerProvider,
+            p384::ecdsa::VerifyingKey,
+        )>,
     > = OnceLock::new();
     SHARED
         .get_or_init(|| {
