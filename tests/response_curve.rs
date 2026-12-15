@@ -89,10 +89,9 @@ fn the_ephemeral_follows_the_wallets_curve_by_default() {
     )
     .unwrap();
     let parts: Vec<&str> = jwe.split('.').collect();
-    let header: serde_json::Value = serde_json::from_slice(
-        &siros_issuer_core::sdjwt_issue::b64u_decode(parts[0]).unwrap(),
-    )
-    .unwrap();
+    let header: serde_json::Value =
+        serde_json::from_slice(&siros_issuer_core::sdjwt_issue::b64u_decode(parts[0]).unwrap())
+            .unwrap();
     assert_eq!(
         header["epk"]["crv"], "P-384",
         "the ephemeral follows the wallet's own curve (issue #87)"
