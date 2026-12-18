@@ -2278,6 +2278,26 @@ fn insert_at_path(
     );
 }
 
+/// Allocate one revocation handle and emit its audit event. Both credential
+/// formats share this exact fail-closed path (design §9.1, issue #92).
+#[allow(clippy::result_large_err)]
+async fn allocate_status(
+    state: &AppState,
+    configuration_id: &str,
+) -> HandlerResult<siros_issuer_core::status_client::StatusRef> {
+    let status_ref = state
+        .allocator
+        .allocate(None)
+        .await
+        .map_err(|e| credential_err(state, &e))?;
+    if let Some(audit) = &state.audit {
+        audit
+            .status_allocated(configuration_id, &status_ref.index.to_string())
+            .map_err(|e| credential_err(state, &e))?;
+    }
+    Ok(status_ref)
+}
+
 /// mso_mdoc issuance (design §8.2): build the IssuerSigned from the
 /// session's subject data (namespace = doctype, elements from the
 /// subject's claims), sign the MSO with the issuer key (COSE_Sign1 via
@@ -2301,21 +2321,7 @@ async fn issue_sdjwt_entry(
     use siros_issuer_core::sdjwt_issue::{issue, IssueSpec, Seg};
 
     // Fail closed: no revocation handle, no credential (design §9.1).
-    // The allocation and its audit event live inside the outcome
-    // wrapper so allocator/delivery failures also emit credential:failed.
-    let status_ref = state
-        .allocator
-        .allocate(None)
-        .await
-        .map_err(|e| credential_err(state, &e))?;
-    if let Some(audit) = &state.audit {
-        audit
-            .status_allocated(
-                &record.credential_configuration_id,
-                &status_ref.index.to_string(),
-            )
-            .map_err(|e| credential_err(state, &e))?;
-    }
+    let status_ref = allocate_status(state, &record.credential_configuration_id).await?;
 
     // The catalog credential is the authority on which subject claims
     // become credential claims (design §5: catalog-driven, fail-closed):
@@ -2508,17 +2514,7 @@ async fn issue_sdjwt_entry(
             .map_err(|e| credential_err(state, &e))?;
     }
 
-    // A fail-closed audit refusal happens BEFORE either persistent
-    // issuance side effect. The wallet may safely retry: the session
-    // has not transitioned to Issued and no status reference was stored.
-    if let Some(audit) = &state.audit {
-        audit
-            .credential_issued(
-                &record.credential_configuration_id,
-                &status_ref.index.to_string(),
-            )
-            .map_err(|e| credential_err(state, &e))?;
-    }
+    audit_credential_issued(state, &record.credential_configuration_id, status_ref.index)?;
 
     // Record allocation and the Issued transition.
     state
@@ -2535,6 +2531,22 @@ async fn issue_sdjwt_entry(
         format: "dc+sd-jwt".to_owned(),
         credential: issued.presentation(),
     })
+}
+
+/// Deliver the issued event before either persistent issuance side effect.
+/// A fail-closed refusal therefore leaves the session safe to retry.
+#[allow(clippy::result_large_err)]
+fn audit_credential_issued(
+    state: &AppState,
+    configuration_id: &str,
+    status_index: u64,
+) -> HandlerResult<()> {
+    if let Some(audit) = &state.audit {
+        audit
+            .credential_issued(configuration_id, &status_index.to_string())
+            .map_err(|e| credential_err(state, &e))?;
+    }
+    Ok(())
 }
 
 /// Emit the stable core code carried by the rendered credential error.
@@ -2575,21 +2587,7 @@ async fn issue_mdoc_entries(
     // allocation per entry: batch issuances each get a distinct,
     // unpredictable index (the suite's
     // VCIEnsureBatchStatusListIndicesAreUnpredictable).
-    let status_ref = state
-        .allocator
-        .allocate(None)
-        .await
-        .map_err(|e| credential_err(state, &e))?;
-    // Issue #92: the allocation IS the audit event (identifiers only —
-    // the configuration id and the index).
-    if let Some(audit) = &state.audit {
-        audit
-            .status_allocated(
-                &record.credential_configuration_id,
-                &status_ref.index.to_string(),
-            )
-            .map_err(|e| credential_err(state, &e))?;
-    }
+    let status_ref = allocate_status(state, &record.credential_configuration_id).await?;
 
     // The catalog credential is the authority on namespaces and elements
     // (design §5): mso_mdoc claim paths are [namespace, element]
@@ -2886,16 +2884,7 @@ async fn issue_mdoc_entries(
             .map_err(|e| credential_err(state, &e))?;
     }
 
-    // A fail-closed audit refusal happens BEFORE either persistent
-    // issuance side effect, so the wallet may safely retry.
-    if let Some(audit) = &state.audit {
-        audit
-            .credential_issued(
-                &record.credential_configuration_id,
-                &status_ref.index.to_string(),
-            )
-            .map_err(|e| credential_err(state, &e))?;
-    }
+    audit_credential_issued(state, &record.credential_configuration_id, status_ref.index)?;
 
     // Record allocation + transition, then answer.
     state
