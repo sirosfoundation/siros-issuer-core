@@ -3374,7 +3374,7 @@ dependencies = [
 
 [[package]]
 name = "siros-issuer-core"
-version = "0.17.1"
+version = "0.18.0"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -3396,7 +3396,7 @@ dependencies = [
 
 [[package]]
 name = "siros-issuer-service"
-version = "0.17.1"
+version = "0.18.0"
 dependencies = [
  "aes-gcm",
  "async-stream",
@@ -3423,6 +3423,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "siros-issuer-core",
+ "siros-set",
  "siros-verifier-core",
  "tempfile",
  "thiserror",
@@ -3435,6 +3436,18 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "x509-cert",
+]
+
+[[package]]
+name = "siros-set"
+version = "0.0.1"
+source = "git+https://github.com/sirosfoundation/siros-set?rev=280e446#280e446986e55aa5d8ee10d4a8480dd7a02a62c2"
+dependencies = [
+ "hex",
+ "kryptering",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -3636,7 +3649,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

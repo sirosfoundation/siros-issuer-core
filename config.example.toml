@@ -50,6 +50,22 @@ bind = "127.0.0.1:8080"
 # refuse at startup.
 # response_encryption_curve = "P-384"
 
+# ── RFC 8417 audit emission (issue #92) ─────────────────────────────────
+# Absent (the default): no emitter and no audit overhead. Present: signed
+# secevent+jwt records for credential issued/failed, status allocation,
+# and signing-key reloads, chained with prev/bseq and signed by the
+# credential key (HSM included).
+# Event data carries identifiers only, never claim values or token/proof
+# material. The destination grammar AND writer are validated at startup;
+# https:// is refused until HTTP delivery is implemented (never a silent
+# fallback to stderr).
+# [audit]
+# destination = "stderr" # stderr | stdout | file://<path> | unix://<path>
+# Optional: file fsync policy, e.g. file:///var/log/issuer-audit.jsonl?fsync=always
+# fail_closed = false   # true: a delivery failure refuses the audited operation
+# issuer = "https://issuer.example.org" # the SET iss claim
+# kid = "siros-audit"  # the audit JWS kid
+
 [issuance]
 credential_validity_seconds = 3600
 access_token_ttl_seconds = 300

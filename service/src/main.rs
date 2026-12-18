@@ -372,6 +372,14 @@ async fn run(config_path: &str) -> siros_issuer_core::Result<()> {
         std::collections::BTreeMap::new()
     };
 
+    // The audit seam (issue #92): absent [audit] = no emitter; an
+    // invalid destination (grammar OR the writer) is a boot refusal.
+    let audit = siros_issuer_service::audit::Audit::from_config(
+        &config.audit,
+        hot_signing.clone(),
+        &issuer_base,
+    )?;
+
     let state = AppState {
         catalog: Arc::new(RwLock::new(Arc::new(catalog))),
         issuer_base,
@@ -462,6 +470,7 @@ async fn run(config_path: &str) -> siros_issuer_core::Result<()> {
         // assertion and attestation paths verify, and what the metadata
         // advertises verbatim.
         accepted_algs: config.signing.accepted_algs.clone(),
+        audit,
         tx_code_max_attempts: config.session.tx_code_max_attempts,
         // D8: the tasks' heartbeats (both set to now at startup; the
         // loops take over). D13: the request metrics instruments.
@@ -592,6 +601,7 @@ async fn run(config_path: &str) -> siros_issuer_core::Result<()> {
     // per request.
     {
         let hot = hot_signing.clone();
+        let audit = state.audit.clone();
         let mut sighup = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())
             .map_err(|e| {
                 siros_issuer_core::Error::configuration(format!(
@@ -600,13 +610,25 @@ async fn run(config_path: &str) -> siros_issuer_core::Result<()> {
             })?;
         tokio::spawn(async move {
             while sighup.recv().await.is_some() {
-                match hot.reload() {
+                match hot.reload_with(|fresh| {
+                    // Issue #92: the reload event is delivered BEFORE the
+                    // swap; fail-closed delivery keeps the previous key live.
+                    if let Some(audit) = &audit {
+                        audit.key_reloaded(fresh.credential.alg())?;
+                    }
+                    Ok(())
+                }) {
                     Ok(()) => {
                         tracing::info!(
                             "signing set reloaded (the credential/metadata signers, the request-encryption key)"
                         )
                     }
                     Err(e) => {
+                        // The original reload refusal always wins; the audit
+                        // layer logs its own delivery failure if there is one.
+                        if let Some(audit) = &audit {
+                            let _ = audit.key_reload_failed(e.code);
+                        }
                         tracing::warn!("signing reload refused — keeping the previous set: {e}")
                     }
                 }

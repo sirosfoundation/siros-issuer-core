@@ -26,6 +26,9 @@ ROOT = Path(__file__).resolve().parent.parent
 # section, in the order the TOML sections appear in config.example.toml
 # (the canonical example).
 SOURCES = [
+    ("service/src/audit.rs", [
+        "AuditCfg",
+    ]),
     ("service/src/config.rs", [
         "Config",
         "IssuerCfg",

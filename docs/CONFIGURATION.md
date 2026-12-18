@@ -78,6 +78,29 @@ key material, re-validates it completely, and swaps only a fully valid
 set — a failed reload keeps the previous set live. In-flight issuance
 completes under the generation it started with.
 
+## Audit emission
+
+`[audit]` is absent by default: no emitter is constructed and issuance
+behavior is unchanged. When present, the issuer emits signed RFC 8417
+Security Event Tokens (`secevent+jwt`) for credential issued/failed,
+status allocation, and signing-key reloads. The records share one hash chain (`prev`/`bseq`), use
+the credential signing key (including PKCS#11), and carry identifiers
+only — configuration ids, status indices, and stable error codes; never
+claim values, token contents, or proof material.
+
+`destination` accepts `stderr` (the default), `stdout`,
+`file://<path>[?fsync=always|interval:<secs>]`, or `unix://<path>`.
+Both the grammar and the writer are checked at startup: an unknown or
+unopenable destination refuses boot. `https://` is also a startup refusal
+until HTTP delivery exists; it never falls back silently to stderr.
+
+With `fail_closed = false` (the default), a delivery failure logs a
+warning and never replaces the credential outcome. With
+`fail_closed = true`, a delivery failure refuses the operation being
+audited: no `Issued` transition commits, and a key reload keeps the
+previous signing generation live. `issuer` sets the SET `iss` claim and `kid` the JWS key id
+(default `siros-audit`).
+
 ## The status service
 
 `[status_service]` is required in production: allocation is on the

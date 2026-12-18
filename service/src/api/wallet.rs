@@ -48,11 +48,14 @@ fn err(error: Error) -> Response {
         }
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
-    (
+    let code = error.code;
+    let mut response = (
         status,
         Json(json!({"error": error.code, "message": error.message})),
     )
-        .into_response()
+        .into_response();
+    response.extensions_mut().insert(code);
+    response
 }
 
 /// An OID4VCI credential error response (Final §8.3.1): `{error,
@@ -95,14 +98,19 @@ fn credential_err(state: &AppState, error: &Error) -> Response {
         }
         _ => (StatusCode::BAD_REQUEST, "invalid_credential_request"),
     };
-    (
+    let code = error.code;
+    let mut response = (
         status,
         Json(json!({
             "error": vci_code,
             "error_description": error.message,
         })),
     )
-        .into_response()
+        .into_response();
+    // Keep the stable core code available to the audit seam without
+    // exposing it beyond the existing protocol response (issue #92).
+    response.extensions_mut().insert(code);
+    response
 }
 
 /// The OAuth 2.0 error shape (RFC 6749 §5.2 / OID4VCI §8.3.1): token
@@ -1165,6 +1173,25 @@ async fn credential_inner(
             ),
         )
     })?;
+    let configuration_id = record.credential_configuration_id.clone();
+    let audit_state = state.clone();
+    let result = credential_validated(state, headers, request, record, now).await;
+    if let Err(response) = &result {
+        // One outcome mapping at the validated-request boundary: every
+        // refusal after the configuration is known emits exactly once.
+        audit_credential_failed(&audit_state, &configuration_id, response);
+    }
+    result
+}
+
+#[allow(clippy::result_large_err)]
+async fn credential_validated(
+    state: AppState,
+    headers: HeaderMap,
+    request: CredentialRequest,
+    record: crate::store::SessionRecord,
+    now: i64,
+) -> HandlerResult<Response> {
     // Revocation reaches the session machinery (step-back #1): a
     // revoked session issued NOTHING new — the status bit kills the
     // OLD credentials, this guard stops the session minting more.
@@ -1581,11 +1608,6 @@ async fn issue_session_entries(
             entries.extend(mdoc_entries);
             metadata = metadata.or(mdoc_metadata);
         } else {
-            let status_ref = state
-                .allocator
-                .allocate(None)
-                .await
-                .map_err(|e| credential_err(state, &e))?;
             entries.push(
                 issue_sdjwt_entry(
                     state,
@@ -1593,7 +1615,6 @@ async fn issue_session_entries(
                     &subject,
                     holder_jwk.clone(),
                     wallet_auxiliary_data,
-                    status_ref,
                     now,
                     time_bucket_secs,
                 )
@@ -1798,19 +1819,51 @@ pub async fn deferred_credential(
     // The single-use arm: atomic consume, session-bound (a mismatched
     // principal's poll never claims). None = unknown, already claimed,
     // or another session's (§9.2 invalid_transaction_id).
-    let record = state
+    let transaction_id = hex_of(&request.transaction_id);
+    let record = match state
         .sessions
-        .take_transaction(&hex_of(&request.transaction_id), &session_id)
+        .take_transaction(&transaction_id, &session_id)
         .await
-        .ok_or_else(|| {
-            credential_err(
+    {
+        Some(record) => record,
+        None => {
+            let response = credential_err(
                 &state,
                 &Error::new(
                     siros_issuer_core::error::code::INVALID_INPUT,
                     "transaction_id is unknown, expired, or already claimed",
                 ),
-            )
-        })?;
+            );
+            if let Some(audit) = &state.audit {
+                let _ = audit.credential_failed_transaction(
+                    &transaction_id,
+                    response
+                        .extensions()
+                        .get::<&'static str>()
+                        .copied()
+                        .unwrap_or("invalid_credential_request"),
+                );
+            }
+            return Err(response);
+        }
+    };
+    let configuration_id = record.credential_configuration_id.clone();
+    let audit_state = state.clone();
+    let result = deferred_credential_validated(state, headers, request, record, now).await;
+    if let Err(response) = &result {
+        audit_credential_failed(&audit_state, &configuration_id, response);
+    }
+    result
+}
+
+#[allow(clippy::result_large_err)]
+async fn deferred_credential_validated(
+    state: AppState,
+    headers: HeaderMap,
+    request: DeferredCredentialRequest,
+    record: crate::store::SessionRecord,
+    now: i64,
+) -> HandlerResult<Response> {
     // The armed holder keys (the deferred request carries no proofs).
     let holder_jwks: Vec<jose_rs::jwk::Jwk> = record
         .pending_holder_jwks
@@ -2242,11 +2295,27 @@ async fn issue_sdjwt_entry(
     subject: &serde_json::Value,
     holder_jwk: jose_rs::jwk::Jwk,
     wallet_auxiliary_data: &[siros_issuer_core::zk::AuxiliaryDataEntry],
-    status_ref: siros_issuer_core::status_client::StatusRef,
     now: i64,
     time_bucket_secs: i64,
 ) -> HandlerResult<CredentialEntry> {
     use siros_issuer_core::sdjwt_issue::{issue, IssueSpec, Seg};
+
+    // Fail closed: no revocation handle, no credential (design §9.1).
+    // The allocation and its audit event live inside the outcome
+    // wrapper so allocator/delivery failures also emit credential:failed.
+    let status_ref = state
+        .allocator
+        .allocate(None)
+        .await
+        .map_err(|e| credential_err(state, &e))?;
+    if let Some(audit) = &state.audit {
+        audit
+            .status_allocated(
+                &record.credential_configuration_id,
+                &status_ref.index.to_string(),
+            )
+            .map_err(|e| credential_err(state, &e))?;
+    }
 
     // The catalog credential is the authority on which subject claims
     // become credential claims (design §5: catalog-driven, fail-closed):
@@ -2439,6 +2508,18 @@ async fn issue_sdjwt_entry(
             .map_err(|e| credential_err(state, &e))?;
     }
 
+    // A fail-closed audit refusal happens BEFORE either persistent
+    // issuance side effect. The wallet may safely retry: the session
+    // has not transitioned to Issued and no status reference was stored.
+    if let Some(audit) = &state.audit {
+        audit
+            .credential_issued(
+                &record.credential_configuration_id,
+                &status_ref.index.to_string(),
+            )
+            .map_err(|e| credential_err(state, &e))?;
+    }
+
     // Record allocation and the Issued transition.
     state
         .sessions
@@ -2454,6 +2535,22 @@ async fn issue_sdjwt_entry(
         format: "dc+sd-jwt".to_owned(),
         credential: issued.presentation(),
     })
+}
+
+/// Emit the stable core code carried by the rendered credential error.
+/// The original response always wins; Audit::emit logs its own delivery
+/// failure, including in the fail-closed posture.
+fn audit_credential_failed(state: &AppState, configuration_id: &str, response: &Response) {
+    if let Some(audit) = &state.audit {
+        let _ = audit.credential_failed(
+            configuration_id,
+            response
+                .extensions()
+                .get::<&'static str>()
+                .copied()
+                .unwrap_or("invalid_credential_request"),
+        );
+    }
 }
 
 /// the HSM-capable Signer), and answer with the base64url IssuerSigned.
@@ -2483,6 +2580,16 @@ async fn issue_mdoc_entries(
         .allocate(None)
         .await
         .map_err(|e| credential_err(state, &e))?;
+    // Issue #92: the allocation IS the audit event (identifiers only —
+    // the configuration id and the index).
+    if let Some(audit) = &state.audit {
+        audit
+            .status_allocated(
+                &record.credential_configuration_id,
+                &status_ref.index.to_string(),
+            )
+            .map_err(|e| credential_err(state, &e))?;
+    }
 
     // The catalog credential is the authority on namespaces and elements
     // (design §5): mso_mdoc claim paths are [namespace, element]
@@ -2776,6 +2883,17 @@ async fn issue_mdoc_entries(
             .commitments
             .keep(reservation)
             .await
+            .map_err(|e| credential_err(state, &e))?;
+    }
+
+    // A fail-closed audit refusal happens BEFORE either persistent
+    // issuance side effect, so the wallet may safely retry.
+    if let Some(audit) = &state.audit {
+        audit
+            .credential_issued(
+                &record.credential_configuration_id,
+                &status_ref.index.to_string(),
+            )
             .map_err(|e| credential_err(state, &e))?;
     }
 

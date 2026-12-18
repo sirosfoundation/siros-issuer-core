@@ -424,6 +424,9 @@ pub struct AppState {
     /// algorithm (that is the signing key's own curve, from
     /// `signing`).
     pub accepted_algs: Vec<String>,
+    /// The audit emitter (issue #92): absent when `[audit]` is not
+    /// configured — zero overhead, observable behavior unchanged.
+    pub audit: Option<crate::audit::Audit>,
     /// D12: the wrong-tx grinding threshold (the claim's lockout; 0 =
     /// unlimited).
     pub tx_code_max_attempts: u32,

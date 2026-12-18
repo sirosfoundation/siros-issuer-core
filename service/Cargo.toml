@@ -1,6 +1,6 @@
 [package]
 name = "siros-issuer-service"
-version = "0.17.1"
+version = "0.18.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -29,6 +29,9 @@ siros-issuer-core = { path = ".." }
 # wild; a tag spelling re-resolves silently on every fresh update):
 # 56958cb = the #122/#125/#127 line + the p521 RUSTSEC-2026-0662 fix.
 siros-verifier-core = { git = "https://github.com/sirosfoundation/siros-verifier-core", rev = "d795130" }
+# The audit seam (issue #92): RFC 8417 SET emission — the siros-set crate,
+# rev-pinned (the final API, shared with verifier-core's #171).
+siros-set = { git = "https://github.com/sirosfoundation/siros-set", rev = "280e446" }
 jose-rs = { version = "0.14", default-features = false }
 aes-gcm = "0.11"
 getrandom = "0.4"
