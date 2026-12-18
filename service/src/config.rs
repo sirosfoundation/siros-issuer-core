@@ -21,6 +21,14 @@ pub struct Config {
     /// chain, the signed-metadata key, and the request-encryption key.
     #[serde(default)]
     pub signing: SigningCfg,
+    /// The audit seam (issue #92): absent = no emitter (zero overhead,
+    /// observable behavior unchanged). Present = an `siros_set::Emitter`
+    /// writing secevent lines to the configured destination, validated at
+    /// startup (grammar AND the writer itself — never a silent fallback to
+    /// stderr). `fail_closed` refuses the audited operation on a delivery
+    /// error (default false: a failed audit write warns only).
+    #[serde(default)]
+    pub audit: Option<crate::audit::AuditCfg>,
     /// The authorization server surface (§12.2): pre-registered clients, the scope
     /// map, the client-auth and attestation postures, the grants.
     #[serde(default)]

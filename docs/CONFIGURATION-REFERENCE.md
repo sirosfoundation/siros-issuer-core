@@ -7,6 +7,21 @@ Every option, its type, its default, and its constraints — generated
 from the struct definitions in the Rust source. Strict sections
 (`deny_unknown_fields`) refuse unknown keys at parse time.
 
+## `service/src/audit.rs`
+
+### `AuditCfg`
+
+*Strict: unknown fields refuse the parse.*
+
+`[audit]` — one config table, validated at boot.
+
+| Option | Type | Default | Notes |
+|---|---|---|---|
+| `destination` | `Option<String>` |  | `stderr` (default), `stdout`, `file://<path>`, or `unix://<path>`. `https://<url>` is REFUSED at startup (the crate's grammar accepts it but the writer refuses at open — never a silent fallback to stderr). |
+| `fail_closed` | `bool` | field default | Refuse the audited operation when delivery fails (default false: a failed audit write warns, never turns an accepted issuance into a denial). |
+| `issuer` | `Option<String>` |  | The `iss` claim. Absent = the configured `issuer.url`. |
+| `kid` | `Option<String>` |  | The JWS `kid` (defaults to `siros-audit`). |
+
 ## `service/src/config.rs`
 
 ### `Config`
@@ -18,6 +33,7 @@ from the struct definitions in the Rust source. Strict sections
 | `telemetry` | `crate::telemetry::TelemetryCfg` | field default | OpenTelemetry-line observability (gap 5): `[telemetry]` — the tracing spine (EnvFilter/RUST_LOG) + the optional OTLP exporter (the `otlp` feature; the endpoint without the feature refuses at startup). Absent ⇒ logs only. |
 | `issuer` | `IssuerCfg` |  | The issuer's own identity and its metadata posture. |
 | `signing` | `SigningCfg` | field default | The signing surfaces (§11.1): the credential key (file or PKCS#11), its chain, the signed-metadata key, and the request-encryption key. |
+| `audit` | `Option<crate::audit::AuditCfg>` | field default | The audit seam (issue #92): absent = no emitter (zero overhead, observable behavior unchanged). Present = an `siros_set::Emitter` writing secevent lines to the configured destination, validated at startup (grammar AND the writer itself — never a silent fallback to stderr). `fail_closed` refuses the audited operation on a delivery error (default false: a failed audit write warns only). |
 | `authorization` | `AuthorizationCfg` | field default | The authorization server surface (§12.2): pre-registered clients, the scope map, the client-auth and attestation postures, the grants. |
 | `catalog` | `CatalogCfg` | field default | The working catalog's source (§8.1): exactly one of a static fixture dir or live registry mirrors — anything else refuses at startup. |
 | `storage` | `StorageCfg` | field default | The session store backend (§6.4): absent = in-memory (tests, single-process dev); `[storage.mongodb]` = the multi-replica production store. |

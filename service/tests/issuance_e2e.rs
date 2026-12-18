@@ -494,6 +494,27 @@ async fn spawn_service_with_config(
         .expect("fixture circuit manifest loads")
         .map(std::sync::Arc::new);
     let (events_tx, _) = tokio::sync::broadcast::channel(64);
+    let hot_signing = siros_issuer_service::credentials::HotSigning::from_set(
+        siros_issuer_service::credentials::SigningSet {
+            credential: std::sync::Arc::new(siros_issuer_service::signers::AlgTaggedSigner::new(
+                signer.clone(),
+            )),
+            credential_chain: cert_chain_der.clone(),
+            metadata: metadata_signer,
+            // The harness signs with its own objects; no `[signing]`
+            // paths are recorded, so a reload carries the live set over.
+            request_encryption_jwk: None,
+            request_encryption_key: None,
+            previous_request_encryption_key: None,
+        },
+        &siros_issuer_service::config::SigningCfg::default(),
+    );
+    let audit = siros_issuer_service::audit::Audit::from_config(
+        &config.audit,
+        hot_signing.clone(),
+        &issuer_base,
+    )
+    .expect("test audit configuration");
     let state = AppState {
         catalog: Arc::new(std::sync::RwLock::new(Arc::new(catalog))),
         issuer_base,
@@ -535,22 +556,7 @@ async fn spawn_service_with_config(
             std::collections::BTreeMap::new()
         },
         zk_seeds: Default::default(),
-        signing: siros_issuer_service::credentials::HotSigning::from_set(
-            siros_issuer_service::credentials::SigningSet {
-                credential: std::sync::Arc::new(
-                    siros_issuer_service::signers::AlgTaggedSigner::new(signer.clone()),
-                ),
-                credential_chain: cert_chain_der.clone(),
-                metadata: metadata_signer,
-                // The harness signs with its own objects; no
-                // `[signing]` paths are recorded, so a reload (never
-                // exercised here) would carry the live set over.
-                request_encryption_jwk: None,
-                request_encryption_key: None,
-                previous_request_encryption_key: None,
-            },
-            &siros_issuer_service::config::SigningCfg::default(),
-        ),
+        signing: hot_signing,
         attestation: Arc::new(siros_issuer_service::client_auth::WildcardRulesPolicy::new(
             Vec::new(),
         )),
@@ -573,6 +579,7 @@ async fn spawn_service_with_config(
         // Issue #78: the test posture — the ES256-only accepted list
         // (the proofs this harness mints are ES256).
         accepted_algs: vec!["ES256".to_owned()],
+        audit,
         // D12: the fixture default (the threshold; 0 would disable
         // the grinding lockout under test).
         tx_code_max_attempts: config.session.tx_code_max_attempts,
@@ -7886,4 +7893,111 @@ async fn an_unconfigured_attestation_arm_is_temporarily_unavailable() {
             .is_some_and(|d| d.contains("not configured")),
         "{body}"
     );
+}
+
+/// Issue #92: the request boundary emits one outcome per operation. A
+/// successful SD-JWT allocation/issuance and one invalid-proof request
+/// produce exactly three identifier-only records, not duplicate failures.
+#[tokio::test]
+async fn audit_events_cover_the_credential_outcome_exactly_once() {
+    let directory = tempfile::tempdir().expect("audit tempdir");
+    let path = directory.path().join("audit.jsonl");
+    let mut config = fixture_config();
+    config.audit = Some(siros_issuer_service::audit::AuditCfg {
+        destination: Some(format!("file://{}", path.display())),
+        fail_closed: false,
+        issuer: None,
+        kid: Some("e2e-audit".to_owned()),
+    });
+    let allocator = Arc::new(RecordingAllocator {
+        list_url: Url::parse("http://127.0.0.1:9/lists/audit").unwrap(),
+        next_index: AtomicU64::new(0),
+        updates: Mutex::new(Vec::new()),
+    });
+    let (signer, private) = test_signer();
+    let public = siros_issuer_core::signer::Signer::public_jwk(&signer).expect("public JWK");
+    let cert_chain = signer_cert_chain(&private);
+    let svc = spawn_service_with_config(
+        config,
+        Arc::new(PermitPdp),
+        allocator,
+        Arc::new(signer),
+        public,
+        cert_chain,
+        false,
+        None,
+        siros_issuer_service::config::PreAuthorizedClientAuth::Required,
+        None,
+        None,
+        suite_client_registry(),
+        None,
+    )
+    .await;
+    let service = TestService {
+        base: svc.base,
+        signer: siros_issuer_core::signer::JwkSigner::new(private).expect("signer"),
+    };
+
+    let (offer, access_token) = deferred_arm(
+        &service,
+        json!({"given_name": "Audit", "family_name": "Success"}),
+    )
+    .await;
+    let issued = credential_request_pending(&service, &offer, &access_token).await;
+    assert!(issued["credentials"][0]["credential"].is_string());
+
+    let (offer, access_token) = deferred_arm(
+        &service,
+        json!({"given_name": "Audit", "family_name": "Failure"}),
+    )
+    .await;
+    let client = reqwest::Client::new();
+    let response = client
+        .post(format!("{}/credential", service.base))
+        .bearer_auth(access_token)
+        .json(&json!({
+            "credential_configuration_id": offer["credential_configuration_ids"][0],
+            "proof": {"proof_type": "unsupported", "jwt": "not-a-valid-proof"},
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::BAD_REQUEST);
+    let error: Value = response.json().await.unwrap();
+    assert_eq!(error["error"], "invalid_proof");
+
+    let content = std::fs::read_to_string(path).expect("audit log");
+    let events: Vec<(String, Value)> = content
+        .lines()
+        .map(|line| {
+            let line: Value = serde_json::from_str(line).expect("secevent line");
+            let jws = line["jws"].as_str().expect("compact JWS");
+            let payload = jws.split('.').nth(1).expect("payload segment");
+            let payload: Value = serde_json::from_slice(
+                &siros_issuer_core::sdjwt_issue::b64u_decode(payload).expect("payload base64url"),
+            )
+            .expect("payload JSON");
+            let (uri, data) = payload["events"]
+                .as_object()
+                .expect("events")
+                .iter()
+                .next()
+                .expect("one event");
+            (uri.clone(), data.clone())
+        })
+        .collect();
+    let uris: Vec<&str> = events.iter().map(|(uri, _)| uri.as_str()).collect();
+    assert_eq!(
+        uris,
+        [
+            "urn:siros:audit:status:allocated",
+            "urn:siros:audit:credential:issued",
+            "urn:siros:audit:credential:failed",
+        ],
+        "one allocation, one issuance, and exactly one failure: {events:?}"
+    );
+    assert_eq!(events[0].1["status_index"], "0");
+    assert_eq!(events[1].1["status_index"], "0");
+    assert_eq!(events[2].1["configuration_id"], "urn:eudi:pid:1");
+    assert_eq!(events[2].1["code"], "invalid_proof");
 }

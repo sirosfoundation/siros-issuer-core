@@ -132,6 +132,17 @@ impl HotSigning {
     /// then swap the whole set. `Ok` means a new generation is live;
     /// `Err` means the previous set never changed.
     pub fn reload(&self) -> Result<()> {
+        self.reload_with(|_| Ok(()))
+    }
+
+    /// The same reload with one pre-swap audit/validation hook. The hook
+    /// sees the FULLY VALIDATED fresh generation; its refusal keeps the
+    /// previous set live. This is the fail-closed key-operation audit seam
+    /// (issue #92), not a second reload path.
+    pub fn reload_with<F>(&self, before_swap: F) -> Result<()>
+    where
+        F: FnOnce(&SigningSet) -> Result<()>,
+    {
         let current = self.snapshot();
         let fresh = {
             let mut tokens = self
@@ -155,6 +166,9 @@ impl HotSigning {
         if old_key_changed {
             fresh.previous_request_encryption_key = current.request_encryption_key.clone();
         }
+        // A fail-closed audit refusal happens BEFORE the swap: the old
+        // generation remains live and the caller may retry the reload.
+        before_swap(&fresh)?;
         let mut guard = self
             .inner
             .write()
