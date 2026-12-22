@@ -118,7 +118,7 @@ fn catalog_drives_metadata_and_configuration_ids() {
     // encryption_required (not per-configuration, the draft-era shape).
     assert_eq!(
         metadata.credential_response_encryption.alg_values_supported,
-        vec!["ECDH-ES"]
+        vec!["ECDH-ES", "ECDH-ES+A256KW"]
     );
     // The default posture (issue #21): encryption required — the site
     // below passes true.

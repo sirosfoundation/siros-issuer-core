@@ -5,8 +5,10 @@
 //! (BSD-2-Clause, SIROS Foundation) — the same agreement and AES-GCM
 //! primitives the verifier uses, so a credential response this crate
 //! encrypts decrypts in the verifier's test wallet by construction.
-//! The JWE protected header is `{alg: ECDH-ES, enc, kid?, epk}`; the
-//! recipient is the wallet key from the credential request.
+//! The JWE protected header is `{alg: ECDH-ES | ECDH-ES+A256KW, enc, kid?, epk}`;
+//! the recipient is the wallet key from the credential request. Direct
+//! agreement derives the CEK; key wrapping derives a KEK and carries a
+//! wrapped CEK (RFC 7518 §4.6, siros-vc#147 / issuer-core#94).
 
 use crate::error::{code, Error, Result};
 use crate::sdjwt_issue::{b64u, b64u_decode};
@@ -15,6 +17,10 @@ use aes_gcm::{Aes128Gcm, Aes256Gcm, KeyInit, Nonce};
 use jose_rs::algorithm::{JweAlgorithm, JweEncryption};
 use jose_rs::jwk::Jwk;
 use jose_rs::JoseHeader;
+
+pub const ALG_ECDH_ES: &str = "ECDH-ES";
+pub const ALG_ECDH_ES_A256KW: &str = "ECDH-ES+A256KW";
+pub const RESPONSE_ENCRYPTION_ALG_VALUES_SUPPORTED: [&str; 2] = [ALG_ECDH_ES, ALG_ECDH_ES_A256KW];
 
 /// Encrypt `plaintext` to `recipient` and return the compact JWE.
 pub fn encrypt_response(
@@ -45,6 +51,25 @@ pub fn encrypt_response_with_curve(
     enc: JweEncryption,
     curve: Option<&str>,
 ) -> Result<String> {
+    encrypt_response_with_alg_and_curve(recipient, plaintext, kid, enc, ALG_ECDH_ES, curve)
+}
+
+/// Encrypt with either direct ECDH-ES or ECDH-ES+A256KW. The direct mode
+/// derives the content-encryption key; the wrapped mode derives a 256-bit
+/// key-encryption key and uses jose-rs's RFC 7518 AES-KW path for a fresh CEK.
+pub fn encrypt_response_with_alg_and_curve(
+    recipient: &Jwk,
+    plaintext: &[u8],
+    kid: Option<&str>,
+    enc: JweEncryption,
+    alg: &str,
+    curve: Option<&str>,
+) -> Result<String> {
+    if !RESPONSE_ENCRYPTION_ALG_VALUES_SUPPORTED.contains(&alg) {
+        return Err(Error::invalid_input(format!(
+            "unsupported response-encryption alg {alg:?}"
+        )));
+    }
     let recipient_curve = recipient.crv.as_deref().unwrap_or("P-256");
     if !matches!(recipient_curve, "P-256" | "P-384") {
         return Err(Error::invalid_input(format!(
@@ -60,6 +85,33 @@ pub fn encrypt_response_with_curve(
             "the configured response-encryption curve {curve_name:?} disagrees with the wallet's JWK curve {recipient_curve:?} — the agreement would never verify"
         )));
     }
+    // Validate the public recipient before delegating. This preserves the
+    // direct path's public-shape gate and classifies wallet-controlled key
+    // failures as invalid_input rather than internal transport failures.
+    if recipient.d.is_some() {
+        return Err(Error::invalid_input(
+            "the response-encryption recipient carries private material",
+        ));
+    }
+    let _ = jose_rs::jwk::agreement::peer_key(recipient)
+        .map_err(|e| Error::invalid_input(format!("recipient key: {e}")))?;
+
+    if alg == ALG_ECDH_ES_A256KW {
+        let mut recipient = recipient.clone();
+        recipient.alg = Some(ALG_ECDH_ES_A256KW.to_owned());
+        let mut header = JoseHeader::for_jwe(JweAlgorithm::EcdhEsA256kw, enc);
+        if let Some(kid) = kid {
+            header.kid = Some(kid.to_owned());
+        }
+        return jose_rs::jwe::compact::encrypt_with_jwk_header(&recipient, header, plaintext, enc)
+            .map_err(|e| match e {
+                jose_rs::error::JoseError::Key(message) => {
+                    Error::invalid_input(format!("recipient key: {message}"))
+                }
+                other => Error::new(code::TRANSPORT, format!("response encryption: {other}")),
+            });
+    }
+
     let mut header = JoseHeader::for_jwe(JweAlgorithm::EcdhEs, enc);
     if let Some(kid) = kid {
         header.kid = Some(kid.to_owned());
@@ -152,13 +204,12 @@ pub fn decrypt_response(jwe: &str, recipient: &Jwk) -> Result<Vec<u8>> {
     }
     let header: JoseHeader = serde_json::from_slice(&b64u_decode(parts[0])?)
         .map_err(|e| Error::invalid_input(format!("JWE header: {e}")))?;
-    // The security review: the alg is gated explicitly (only direct
-    // ECDH-ES key agreement is accepted — the one shape this issuer
-    // decrypts), and the ephemeral key carries no private material
+    // The security review: the alg is gated explicitly to the two
+    // advertised modes, and the ephemeral key carries no private material
     // (the same gate every other JWK in this service holds).
-    if header.alg != "ECDH-ES" {
+    if !RESPONSE_ENCRYPTION_ALG_VALUES_SUPPORTED.contains(&header.alg.as_str()) {
         return Err(Error::invalid_input(format!(
-            "unsupported JWE alg {:?} — ECDH-ES only",
+            "unsupported JWE alg {:?} — ECDH-ES or ECDH-ES+A256KW",
             header.alg
         )));
     }
@@ -177,14 +228,30 @@ pub fn decrypt_response(jwe: &str, recipient: &Jwk) -> Result<Vec<u8>> {
             "the ephemeral key carries private material",
         ));
     }
+    let enc = JweEncryption::from_str(header.enc.as_deref().unwrap_or_default())
+        .map_err(|_| Error::invalid_input("unsupported response enc"))?;
+    if !matches!(enc, JweEncryption::A128GCM | JweEncryption::A256GCM) {
+        return Err(Error::invalid_input(
+            "unsupported response enc — A128GCM or A256GCM only",
+        ));
+    }
+    if header.alg == ALG_ECDH_ES_A256KW {
+        let mut recipient = recipient.clone();
+        recipient.alg = Some(ALG_ECDH_ES_A256KW.to_owned());
+        return jose_rs::jwe::compact::decrypt_with_jwk(&recipient, jwe)
+            .map_err(|e| Error::invalid_input(format!("response decryption failed: {e}")));
+    }
+    if !parts[1].is_empty() {
+        return Err(Error::invalid_input(
+            "ECDH-ES direct agreement requires an empty encrypted-key segment",
+        ));
+    }
     let mut recipient = recipient.clone();
-    recipient.alg = Some("ECDH-ES".to_owned());
+    recipient.alg = Some(ALG_ECDH_ES.to_owned());
     let own = jose_rs::jwk::agreement::agreement_key(&recipient)
         .map_err(|e| Error::invalid_input(format!("recipient key: {e}")))?;
     let peer = jose_rs::jwk::agreement::peer_key(&epk)
         .map_err(|e| Error::invalid_input(format!("epk: {e}")))?;
-    let enc = JweEncryption::from_str(header.enc.as_deref().unwrap_or_default())
-        .map_err(|_| Error::invalid_input("unsupported response enc"))?;
     let cek = own
         .derive_key(
             &peer,

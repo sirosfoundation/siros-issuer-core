@@ -7381,14 +7381,9 @@ static_dir = "."
 
 // ─── Issue #24: Final §7.3's request shape — alg is not a member ─────────
 
-/// The engine's shipping shape (the wire form, tcpdump'd on #24): the
-/// two-member offer {jwk, enc} — Final §7.3 defines the request object
-/// without `alg` (the algorithm is the issuer's choice, rides the JWE
-/// header). The issuer selects ECDH-ES from its own
-/// alg_values_supported, mints the JWE, and the wallet's key decrypts
-/// it — the JWE header carries the chosen alg.
-#[tokio::test]
-async fn final_shaped_encryption_offer_without_alg_round_trips() {
+/// One encrypted credential round trip. `None` exercises Final's two-member
+/// offer {jwk, enc}; `Some` exercises the draft-era explicit algorithm.
+async fn assert_encrypted_credential_round_trip(alg: Option<&str>) {
     let allocator = Arc::new(RecordingAllocator {
         list_url: Url::parse("http://127.0.0.1:9/lists/test-list").unwrap(),
         next_index: AtomicU64::new(7),
@@ -7436,29 +7431,38 @@ async fn final_shaped_encryption_offer_without_alg_round_trips() {
     let access_token = token["access_token"].as_str().unwrap().to_owned();
     let c_nonce = token["c_nonce"].as_str().unwrap().to_owned();
 
-    let holder = ec_key();
+    let mut holder = ec_key();
+    holder.use_ = Some("sig".to_owned());
+    holder.key_ops = Some(vec!["sign".to_owned(), "verify".to_owned()]);
+    holder.alg = Some("ES256".to_owned());
     let proof = proof_jwt(&holder, &Url::parse(ISSUER_BASE).unwrap(), &c_nonce);
-    // The FINAL shape: {jwk, enc} — no alg member at all.
+    holder.use_ = Some("enc".to_owned());
+    holder.key_ops = Some(vec!["deriveKey".to_owned()]);
+    holder.alg = Some(alg.unwrap_or("ECDH-ES").to_owned());
+    let mut encryption = json!({
+        "jwk": holder.to_public_jwk(),
+        "enc": "A128GCM",
+    });
+    if let Some(alg) = alg {
+        encryption["alg"] = json!(alg);
+    }
     let response = client
         .post(format!("{}/credential", service.base))
         .bearer_auth(&access_token)
         .json(&json!({
             "credential_configuration_id": "urn:eudi:pid:1",
             "proof": { "proof_type": "jwt", "jwt": proof },
-            "credential_response_encryption": {
-                "jwk": holder.to_public_jwk(),
-                "enc": "A128GCM",
-            },
+            "credential_response_encryption": encryption,
         }))
         .send()
         .await
         .unwrap();
     let status = response.status();
+    let jwe = response.text().await.unwrap();
     assert!(
         status.is_success(),
-        "the Final-shaped offer answers: {status}"
+        "the Final-shaped offer answers: {status}: {jwe}"
     );
-    let jwe = response.text().await.unwrap();
     assert_eq!(jwe.split('.').count(), 5, "the response is a JWE: {jwe}");
     // The protected header carries the issuer-chosen alg (ECDH-ES —
     // selected from the issuer's own alg_values_supported).
@@ -7467,9 +7471,18 @@ async fn final_shaped_encryption_offer_without_alg_round_trips() {
         serde_json::from_slice(&siros_issuer_core::sdjwt_issue::b64u_decode(protected).unwrap())
             .unwrap();
     assert_eq!(
-        header["alg"], "ECDH-ES",
+        header["alg"],
+        alg.unwrap_or("ECDH-ES"),
         "the issuer's choice rides the JWE header"
     );
+    if alg == Some("ECDH-ES+A256KW") {
+        assert!(
+            !jwe.split('.').nth(1).unwrap_or_default().is_empty(),
+            "the wrapped mode carries the encrypted CEK"
+        );
+    } else {
+        assert_eq!(jwe.split('.').nth(1), Some(""));
+    }
     // And the wallet's key decrypts it.
     let decrypted =
         siros_issuer_core::response::decrypt_response(&jwe, &holder).expect("the wallet decrypts");
@@ -7478,6 +7491,20 @@ async fn final_shaped_encryption_offer_without_alg_round_trips() {
         credential["credentials"][0]["credential"].is_string(),
         "{credential}"
     );
+}
+
+/// The engine's shipping shape (Final §7.3) omits `alg`; direct ECDH-ES
+/// remains the issuer's default and the encrypted-key segment is empty.
+#[tokio::test]
+async fn final_shaped_encryption_offer_without_alg_round_trips() {
+    assert_encrypted_credential_round_trip(None).await;
+}
+
+/// siros-vc#147 / issuer-core#94: the draft-era explicit shape can select
+/// ECDH-ES+A256KW; the response carries a wrapped CEK and decrypts.
+#[tokio::test]
+async fn wrapped_encryption_offer_round_trips() {
+    assert_encrypted_credential_round_trip(Some("ECDH-ES+A256KW")).await;
 }
 
 /// A WRONG alg, when the draft-era three-member shape IS sent, still
