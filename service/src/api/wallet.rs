@@ -1504,28 +1504,29 @@ fn credential_response(
     // ECDHE-ES encryption when requested (and only the advertised suites).
     if let Some(encryption) = encryption {
         // Final §7.3 (issue #24): the algorithm is NOT a request member —
-        // the offer is {jwk, enc, zip?}. Absent ⇒ the issuer selects from
-        // its own alg_values_supported (ECDH-ES — the one it mints with);
-        // the draft-era three-member shape is still accepted and validated.
-        if encryption
-            .alg
-            .as_deref()
-            .is_some_and(|alg| alg != "ECDH-ES")
+        // the offer is {jwk, enc, zip?}. Absent ⇒ direct ECDH-ES remains
+        // the default; the draft-era three-member shape may select either
+        // advertised mode (siros-vc#147 / issuer-core#94).
+        let alg = encryption.alg.as_deref().unwrap_or("ECDH-ES");
+        if !siros_issuer_core::response::RESPONSE_ENCRYPTION_ALG_VALUES_SUPPORTED.contains(&alg)
             || encryption.enc != "A128GCM"
         {
             return Err(credential_err(
                 state,
-                &Error::invalid_input("only alg ECDH-ES enc A128GCM are supported (as advertised)"),
+                &Error::invalid_input(
+                    "only alg ECDH-ES or ECDH-ES+A256KW with enc A128GCM are supported (as advertised)",
+                ),
             ));
         }
         let recipient: jose_rs::jwk::Jwk = serde_json::from_value(encryption.jwk.clone())
             .map_err(|e| err(Error::invalid_input(format!("response jwk: {e}"))))?;
         let kid = encryption.jwk.get("kid").and_then(Value::as_str);
-        let jwe = siros_issuer_core::response::encrypt_response_with_curve(
+        let jwe = siros_issuer_core::response::encrypt_response_with_alg_and_curve(
             &recipient,
             &body,
             kid,
             jose_rs::algorithm::JweEncryption::A128GCM,
+            alg,
             state.response_encryption_curve.as_deref(),
         )
         .map_err(|e| credential_err(state, &e))?;

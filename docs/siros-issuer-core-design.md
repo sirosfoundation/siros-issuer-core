@@ -635,8 +635,10 @@ the initiator and status observer.
 
 ### 7.5 Response encryption
 
-ECDHE-ES (`credential_response_encryption` in metadata; `alg=ECDH-ES`, `enc=A128GCM`
-default). **On the DC-API path the browser only ever brokers ciphertext** — the credential
+Direct ECDH-ES (the default) and ECDH-ES+A256KW are both advertised in
+`credential_response_encryption` (`enc=A128GCM`). Direct agreement derives the CEK;
+key wrapping derives a KEK and carries a fresh wrapped CEK (RFC 7518 §4.6,
+siros-vc#147 / issuer-core#94). **On the DC-API path the browser only ever brokers ciphertext** — the credential
 response is end-to-end encrypted to the wallet key from the proof. This is a load-bearing
 privacy property for the "sensitive data must not transit the page" requirement; the JS
 module never sees claims even in encrypted handovers, and we state this in the module docs.

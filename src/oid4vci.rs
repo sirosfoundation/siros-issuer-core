@@ -409,7 +409,9 @@ pub fn metadata_from_catalog(
         nonce_endpoint: paths.nonce.map(join).transpose()?,
         notification_endpoint: paths.notification.map(join).transpose()?,
         credential_response_encryption: IssuerResponseEncryption {
-            alg_values_supported: vec!["ECDH-ES"],
+            alg_values_supported: crate::response::RESPONSE_ENCRYPTION_ALG_VALUES_SUPPORTED
+                .into_iter()
+                .collect(),
             enc_values_supported: vec!["A128GCM"],
             // The deployment's own posture (issue #21): the issuer
             // announces and REQUIRES encrypted responses by default
