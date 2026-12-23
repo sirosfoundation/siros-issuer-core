@@ -1,0 +1,28 @@
+[package]
+name = "siros-issuer-fuzz"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+siros-issuer-core = { path = ".." }
+jose-rs = { version = "0.14", default-features = false }
+serde_json = "1"
+
+[[bin]]
+name = "response_jwe"
+path = "fuzz_targets/response_jwe.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "credential_request"
+path = "fuzz_targets/credential_request.rs"
+test = false
+doc = false
+
+[workspace]

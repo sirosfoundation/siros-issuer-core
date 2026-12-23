@@ -86,4 +86,7 @@ protocol-specific.
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
+scripts/audit.sh
+python3 scripts/mutate.py
+scripts/fuzz-smoke.sh
 ```
