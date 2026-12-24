@@ -34,8 +34,29 @@ permissions:
   contents: read
 
 jobs:
+  validate:
+    name: Validate release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          components: clippy,rustfmt
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+      - uses: taiki-e/install-action@e67fa11c4b9316fa714ddf0abed07a0c3143b95b # v2
+        with:
+          tool: cargo-audit,cargo-deny
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - run: python3 scripts/mutate.py
+      - run: scripts/audit.sh
+
   docker:
     name: Build and publish GHCR image
+    needs: validate
     uses: sirosfoundation/.github/.github/workflows/docker-build-push.yml@e9052f30ef341824ced5172cbc14f0eaeb97294c # main (cosign v3 SBOM signing + container-SBOM signature, sirosfoundation/.github#39, #40)
     permissions:
       contents: read
@@ -69,8 +90,12 @@ jobs:
       # (Sonar S7637), the verifier release.yml's digest-attachment shape.
       - name: Attach to the release
         run: |
-          tag="${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
-          gh release upload "${tag}" image-digest.txt --clobber
+          case "${RELEASE_TAG}" in
+            v*) ;;
+            *) echo "The release tag must start with v: ${RELEASE_TAG}" >&2; exit 1 ;;
+          esac
+          gh release upload "${RELEASE_TAG}" image-digest.txt --clobber
         env:
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
